@@ -1,32 +1,22 @@
-﻿using System;
+﻿﻿using System;
 using System.Collections;
-using System.Collections.Generic;
-using System.Text;
+using System.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.Networking;
 
 namespace RustServerMetrics;
 
 internal class ReportUploader : MonoBehaviour
 {
     private const int SendBufferCapacity = 100000;
+    private const int RequestTimeoutMs = 15000;
+    private const float MaxRetryDelaySeconds = 60f;
 
-    private readonly Action _notifySubsequentNetworkFailuresAction;
     private readonly Action _notifySubsequentHttpFailuresAction;
-
-    private readonly Queue<string> _sendBuffer = new(SendBufferCapacity);
-    private readonly StringBuilder _payloadBuilder = new();
+    private readonly UploadQueue _queue = new(SendBufferCapacity);
 
     private bool _isRunning;
-    private ushort _attempt;
-    private byte[] _data;
-    private Uri _uri;
+    private int _consecutiveFailures;
     private MetricsLogger _metricsLogger;
-
-    private char[] _charBuffer = new char[8192 * 4];
-
-    private bool _throttleNetworkErrorMessages;
-    private uint _accumulatedNetworkErrors;
 
     private bool _throttleHttpErrorMessages;
     private uint _accumulatedHttpErrors;
@@ -39,19 +29,16 @@ internal class ReportUploader : MonoBehaviour
             return configVal < 1000 ? (ushort)1000 : configVal;
         }
     }
-    
+
     public bool IsRunning => _isRunning;
-    public int BufferSize => _sendBuffer.Count;
+    public int BufferSize => _queue.Count;
+    public int ConsecutiveFailures => _consecutiveFailures;
+    public long DroppedBufferFull => _queue.DroppedBufferFull;
+    public long DroppedRejected => _queue.DroppedRejected;
 
     public ReportUploader()
     {
-        _notifySubsequentNetworkFailuresAction = NotifySubsequentNetworkFailures;
         _notifySubsequentHttpFailuresAction = NotifySubsequentHttpFailures;
-    }
-
-    public ReportUploader(Action notifySubsequentHttpFailuresAction)
-    {
-        _notifySubsequentHttpFailuresAction = notifySubsequentHttpFailuresAction;
     }
 
     private void Awake()
@@ -66,12 +53,7 @@ internal class ReportUploader : MonoBehaviour
 
     public void AddToSendBuffer(string payload)
     {
-        if (_sendBuffer.Count == SendBufferCapacity)
-        {
-            _sendBuffer.Dequeue();
-        }
-
-        _sendBuffer.Enqueue(payload);
+        _queue.Add(payload);
 
         if (!_isRunning)
         {
@@ -79,93 +61,130 @@ internal class ReportUploader : MonoBehaviour
         }
     }
 
+    // Sends batches until nothing is waiting. The request runs on a thread-pool thread, so the
+    // main thread only polls for it. Nothing in the loop body is expected to throw: the work that
+    // could is in TryStartSend and HandleResult, which catch. The finally clears _isRunning even
+    // so. The UnityWebRequest version had no such guard: its first exception left _isRunning true
+    // with no loop running, so it never sent again until the module was reloaded.
     private IEnumerator SendBufferLoop()
     {
         _isRunning = true;
-        yield return null;
-
-        while (_sendBuffer.Count > 0 && _isRunning)
+        try
         {
-            var amountToTake = Mathf.Min(_sendBuffer.Count, BatchSize);
-            for (var i = 0; i < amountToTake; i++)
+            yield return null;
+
+            while (_isRunning)
             {
-                _payloadBuilder.Append(_sendBuffer.Dequeue());
-                _payloadBuilder.Append("\n");
-            }
-            _attempt = 0;
-
-            // more GC friendly GetBytes implementation
-            if (_payloadBuilder.Length > _charBuffer.Length)
-            {
-                _charBuffer = new char[_payloadBuilder.Length + 1024];
-            }
-
-            _payloadBuilder.CopyTo(0, _charBuffer, 0, _payloadBuilder.Length);
-            _data = Encoding.UTF8.GetBytes(_charBuffer, 0, _payloadBuilder.Length);
-
-            _uri = _metricsLogger.BaseUri;
-            _payloadBuilder.Clear();
-            yield return SendRequest();
-        }
-        _isRunning = false;
-    }
-
-    private IEnumerator SendRequest()
-    {
-        var request = new UnityWebRequest(_uri, UnityWebRequest.kHttpVerbPOST)
-        {
-            uploadHandler = new UploadHandlerRaw(_data),
-            downloadHandler = new DownloadHandlerBuffer(),
-            timeout = 15,
-            useHttpContinue = true,
-            redirectLimit = 5
-        };
-        yield return request.SendWebRequest();
-
-        if (request.isNetworkError)
-        {
-            if (_attempt >= 2)
-            {
-                if (_throttleNetworkErrorMessages)
+                if (!TryStartSend(out var send, out var records))
                 {
-                    _accumulatedNetworkErrors += 1;
+                    yield break;
                 }
-                else
+
+                while (!send.IsCompleted)
                 {
-                    Debug.LogError($"Two consecutive network failures occurred while submitting a batch of metrics");
-                    InvokeHandler.Invoke(this, _notifySubsequentNetworkFailuresAction, 5);
-                    _throttleNetworkErrorMessages = true;
+                    yield return null;
                 }
-                yield break;
-            }
 
-            _attempt++;
-            yield return SendRequest();
-            yield break;
+                var retryDelay = HandleResult(send, records);
+                if (retryDelay > 0f)
+                {
+                    yield return new WaitForSecondsRealtime(retryDelay);
+                }
+            }
         }
-
-        if (request.isHttpError)
+        finally
         {
-            if (_throttleHttpErrorMessages)
-            {
-                _accumulatedHttpErrors += 1;
-            }
-            else
-            {
-                Debug.LogError($"A HTTP error occurred while submitting batch of metrics: {request.error}");
-                if (_metricsLogger.Configuration?.DebugLogging == true) Debug.LogError(request.downloadHandler.text);
-                InvokeHandler.Invoke(this, _notifySubsequentHttpFailuresAction, 5);
-                _throttleHttpErrorMessages = true;
-            }
+            _isRunning = false;
         }
     }
 
-    void NotifySubsequentNetworkFailures()
+    // False when nothing is waiting. A batch taken here stays held in the queue until
+    // HandleResult says it was sent or refused, so a failure at any point keeps it.
+    private bool TryStartSend(out Task<SendResult> send, out int records)
     {
-        _throttleNetworkErrorMessages = false;
-        if (_accumulatedNetworkErrors == 0) return;
-        Debug.LogError($"{_accumulatedNetworkErrors} subsequent network errors occurred in the last 5 seconds");
-        _accumulatedNetworkErrors = 0;
+        send = null;
+        records = 0;
+        try
+        {
+            var batch = _queue.NextBatch(BatchSize);
+            if (batch == null) return false;
+
+            records = _queue.HeldRecords;
+            var uri = _metricsLogger.BaseUri;
+            send = Task.Run(() => InfluxWriter.Post(uri, batch, RequestTimeoutMs));
+            return true;
+        }
+        catch (Exception ex)
+        {
+            send = Task.FromResult(new SendResult { Outcome = SendOutcome.Retry, Error = ex.GetType().Name + " while preparing the batch" });
+            return true;
+        }
+    }
+
+    // Returns the seconds to wait before the next attempt, or 0 to go straight on.
+    private float HandleResult(Task<SendResult> send, int records)
+    {
+        try
+        {
+            var result = send.Status == TaskStatus.RanToCompletion
+                ? send.Result
+                : new SendResult { Outcome = SendOutcome.Retry, Error = send.Exception?.GetBaseException().GetType().Name ?? "the send was cancelled" };
+
+            switch (result.Outcome)
+            {
+                case SendOutcome.Sent:
+                    _queue.Sent();
+                    if (_consecutiveFailures > 0)
+                    {
+                        Debug.Log($"[ServerMetrics] Metrics are reaching InfluxDB again after {_consecutiveFailures} failed attempt(s); {_queue.Count} records still waiting");
+                    }
+                    _consecutiveFailures = 0;
+                    return 0f;
+
+                case SendOutcome.Reject:
+                    var dropped = _queue.Drop();
+                    _consecutiveFailures = 0;
+                    LogRejected(result, dropped);
+                    return 0f;
+
+                default:
+                    _consecutiveFailures++;
+                    var delay = RetryDelaySeconds(_consecutiveFailures);
+                    // Log the 1st, 2nd, 4th, 8th... failure in a row: an outage of hours writes a dozen lines, not thousands.
+                    if ((_consecutiveFailures & (_consecutiveFailures - 1)) == 0)
+                    {
+                        Debug.LogWarning($"[ServerMetrics] Could not send {records} metrics records ({result.Error}). Failed attempt {_consecutiveFailures} in a row; keeping them and trying again in {delay:0}s. {_queue.Count} records waiting, {_queue.DroppedBufferFull} dropped because the buffer was full");
+                    }
+                    return delay;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogError($"[ServerMetrics] Unexpected {ex.GetType().Name} handling a metrics upload; the batch is kept");
+            return MaxRetryDelaySeconds;
+        }
+    }
+
+    // 1, 2, 4, 8, 16, 32, then 60 seconds.
+    internal static float RetryDelaySeconds(int consecutiveFailures)
+    {
+        if (consecutiveFailures < 1) return 0f;
+        if (consecutiveFailures > 6) return MaxRetryDelaySeconds;
+        return Math.Min(MaxRetryDelaySeconds, 1 << (consecutiveFailures - 1));
+    }
+
+    private void LogRejected(SendResult result, int dropped)
+    {
+        if (_throttleHttpErrorMessages)
+        {
+            _accumulatedHttpErrors += 1;
+            return;
+        }
+
+        Debug.LogError($"[ServerMetrics] InfluxDB refused a batch of {dropped} metrics records ({result.Error}); it was dropped");
+        if (_metricsLogger.Configuration?.DebugLogging == true && !string.IsNullOrEmpty(result.Body)) Debug.LogError(result.Body);
+        InvokeHandler.Invoke(this, _notifySubsequentHttpFailuresAction, 5);
+        _throttleHttpErrorMessages = true;
     }
 
     void NotifySubsequentHttpFailures()
@@ -181,6 +200,10 @@ internal class ReportUploader : MonoBehaviour
         Stop();
     }
 
+    // Stops sending. A request already in flight finishes on its thread and its result is
+    // ignored; the batch stays held and is sent first when the uploader starts again. If that
+    // request had in fact succeeded, InfluxDB gets the same points twice, which it stores once
+    // (a point is keyed by measurement, tags and timestamp).
     public void Stop()
     {
         _isRunning = false;
