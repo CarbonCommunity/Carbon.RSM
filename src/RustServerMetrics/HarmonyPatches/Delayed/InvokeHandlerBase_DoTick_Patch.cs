@@ -40,7 +40,7 @@ internal static class InvokeHandlerBase_DoTick_Patch
         // ReSharper disable once InvertIf
         if (!RustServerMetricsLoader.__serverStarted)
         {
-            UnityEngine.Debug.Log("Note: Cannot patch InvokeHandlerBase_DoTick_Patch yet. We will patch it upon server start.");
+            Engine.Debug.Log("Note: Cannot patch InvokeHandlerBase_DoTick_Patch yet. We will patch it upon server start.");
             return false;
         }
 
@@ -50,7 +50,7 @@ internal static class InvokeHandlerBase_DoTick_Patch
     [HarmonyTargetMethods]
     public static IEnumerable<MethodBase> TargetMethods()
     {
-        yield return AccessTools.DeclaredMethod(typeof(InvokeHandlerBase<InvokeHandler>), nameof(InvokeHandlerBase<InvokeHandler>.DoTick));
+        yield return AccessTools.DeclaredMethod(typeof(InvokeHandlerBase<InvokeHandler>), "DoTick");
     }
 
     [HarmonyTranspiler]
@@ -71,7 +71,7 @@ internal static class InvokeHandlerBase_DoTick_Patch
         }
         catch (Exception e)
         {
-            UnityEngine.Debug.LogError($"[ServerMetrics] {nameof(InvokeHandlerBase_DoTick_Patch)}: " + e.Message);
+            Engine.Debug.LogError($"[ServerMetrics] {nameof(InvokeHandlerBase_DoTick_Patch)}: " + e.Message);
             return instructionsList;
         }
     }

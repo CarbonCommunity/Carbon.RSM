@@ -1,9 +1,13 @@
 ﻿using System.Collections.Generic;
 using System.Reflection;
+#if FERRITE
+using Carbon;
+using Carbon.Events;
+#else
 using API.Assembly;
 using API.Events;
+#endif
 using HarmonyLib;
-using UnityEngine;
 
 namespace RustServerMetrics;
 
@@ -30,12 +34,18 @@ public class RustServerMetricsLoader : IModulePackage
 			Carbon.Components.Harmony.PatchAll(Assembly.GetExecutingAssembly());
 
 			MetricsLogger.Initialize();
+#if FERRITE
+			Community.Runtime.Scheduler.OnLateUpdate += HarmonyPatches.OxideMod_OnFrame_Patch.Prefix;
+#endif
 		});
 	}
 
 	public void OnUnloaded(System.EventArgs args)
 	{
 		MetricsLogger.IsReady = false;
+#if FERRITE
+		Community.Runtime.Scheduler.OnLateUpdate -= HarmonyPatches.OxideMod_OnFrame_Patch.Prefix;
+#endif
 
 		__harmonyInstance?.UnpatchAll();
 		foreach (var instance in __modTimeWarningsHarmonyInstances)

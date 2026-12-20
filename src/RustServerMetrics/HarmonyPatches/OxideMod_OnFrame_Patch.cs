@@ -23,6 +23,9 @@ public static class OxideMod_OnFrame_Patch
 	[HarmonyPrepare]
 	public static bool Prepare()
 	{
+#if FERRITE
+		return false;
+#else
 		var assemblies = AppDomain.CurrentDomain.GetAssemblies();
 		foreach (var assembly in assemblies)
 		{
@@ -42,6 +45,7 @@ public static class OxideMod_OnFrame_Patch
 		}
 
 		return true;
+#endif
 	}
 
 	[HarmonyTargetMethods]
@@ -76,7 +80,7 @@ public static class OxideMod_OnFrame_Patch
 	[HarmonyPrefix]
 	public static void Prefix()
 	{
-		var time = UnityEngine.Time.time;
+		var time = Engine.Time.time;
 
 		if (nextTick > time)
 		{
@@ -94,10 +98,20 @@ public static class OxideMod_OnFrame_Patch
 		{
 			var temp = Pool.Get<Dictionary<string, double>>();
 
+#if FERRITE
+			foreach (var package in Carbon.Core.ModLoader.Packages)
+			{
+				foreach (var plugin in package.Plugins)
+				{
+					temp[plugin.Name] = plugin.TotalHookTime.TotalSeconds;
+				}
+			}
+#else
 			foreach (var plugin in Community.Runtime.Plugins.Plugins)
 			{
 				temp.Add(plugin.Name, plugin.TotalHookTime.TotalSeconds);
 			}
+#endif
 
 			MetricsLogger.Instance.OnOxidePluginMetrics(temp);
 
@@ -108,10 +122,17 @@ public static class OxideMod_OnFrame_Patch
 		{
 			var temp = Pool.Get<Dictionary<string, double>>();
 
+#if FERRITE
+			foreach (var module in Community.Runtime.Modules.All)
+			{
+				temp[module.Name] = module.TotalHookTime.TotalSeconds;
+			}
+#else
 			foreach (var module in Community.Runtime.ModuleProcessor.Modules)
 			{
 				temp.Add(module.Name, module.TotalHookTime.TotalSeconds);
 			}
+#endif
 
 			MetricsLogger.Instance.OnCarbonModuleMetrics(temp);
 

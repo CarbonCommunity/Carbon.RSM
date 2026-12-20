@@ -17,6 +17,7 @@ public class BasePlayer_PerformanceReport_Patch
 	{
 		var instructionsList = originalInstructions.ToList();
 		var jumpLabel = ilGenerator.DefineLabel();
+		var continueLabel = ilGenerator.DefineLabel();
 
 		CodeMatch[] needle =
 		[
@@ -31,7 +32,8 @@ public class BasePlayer_PerformanceReport_Patch
 			new(OpCodes.Ldsfld, AccessTools.Field(typeof(SingletonComponent<MetricsLogger>), nameof(SingletonComponent<MetricsLogger>.Instance))),
 			new(OpCodes.Ldloc_1),
 			new(OpCodes.Call, AccessTools.Method(typeof(MetricsLogger), nameof(MetricsLogger.OnClientPerformanceReport))),
-			new(OpCodes.Brtrue, jumpLabel)
+			new(OpCodes.Brfalse, continueLabel),
+			new(OpCodes.Leave, jumpLabel)
 		];
 
 		try
@@ -41,6 +43,7 @@ public class BasePlayer_PerformanceReport_Patch
 			codeMatcher.MatchEndForward(needle)
 					   .ThrowIfInvalid("Unable to find the expected injection point")
 					   .Advance(1)
+					   .AddLabels([continueLabel])
 					   .InsertAndAdvance(injection)
 					   .End()
 					   .AddLabels([jumpLabel]);
@@ -49,7 +52,7 @@ public class BasePlayer_PerformanceReport_Patch
 		}
 		catch (Exception e)
 		{
-			UnityEngine.Debug.LogError($"[ServerMetrics] {nameof(BasePlayer_PerformanceReport_Patch)}: " + e.Message);
+			Engine.Debug.LogError($"[ServerMetrics] {nameof(BasePlayer_PerformanceReport_Patch)}: " + e.Message);
 			return instructionsList;
 		}
 	}

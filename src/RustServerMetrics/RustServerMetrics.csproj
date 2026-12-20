@@ -4,15 +4,16 @@
 		<AssemblyName>Carbon.RSM</AssemblyName>
 		<ProjectGuid>{3C3A47A5-709A-42BB-B2BF-DB1FA0FEE316}</ProjectGuid>
 
-		<TargetFramework>net48</TargetFramework>
+		<TargetFramework Condition="!$(Configuration.EndsWith('Ferrite'))">net48</TargetFramework>
+		<TargetFramework Condition="$(Configuration.EndsWith('Ferrite'))">net11.0</TargetFramework>
 		<OutputType>Library</OutputType>
 
-		<Configurations>Linux;Windows</Configurations>
+		<Configurations>Linux;Windows;LinuxFerrite;WindowsFerrite</Configurations>
 
 		<Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
 		<Configuration Condition=" '$(Configuration)' == '' ">Linux</Configuration>
 
-		<GamePlatform Condition=" '$(Configuration)' == 'Windows' ">windows</GamePlatform>
+		<GamePlatform Condition="$(Configuration.StartsWith('Windows'))">windows</GamePlatform>
 		<GamePlatform Condition=" '$(GamePlatform)' == '' ">linux</GamePlatform>
 
 		<AssemblySearchPaths>..\..\deps\$(GamePlatform);$(AssemblySearchPaths);..\..\carbon</AssemblySearchPaths>
@@ -44,17 +45,42 @@
 		<ErrorReport>prompt</ErrorReport>
 	</PropertyGroup>
 
+	<PropertyGroup Condition="$(Configuration.EndsWith('Ferrite'))">
+		<AssemblyName>Carbon.$(Configuration.Replace('Ferrite', '')).Ferrite.RSM</AssemblyName>
+		<OutputPath>bin\$(Configuration)\</OutputPath>
+		<AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+		<DefineConstants>TRACE;FERRITE</DefineConstants>
+		<AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+		<Optimize>true</Optimize>
+		<DebugType>embedded</DebugType>
+		<PlatformTarget>AnyCPU</PlatformTarget>
+		<ErrorReport>prompt</ErrorReport>
+		<GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+		<GenerateDependencyFile>false</GenerateDependencyFile>
+		<FerriteManagedDir>..\..\deps\ferrite\$(GamePlatform)</FerriteManagedDir>
+		<CarbonManagedDir>..\..\deps\carbon_ferrite\$(GamePlatform)\carbon\managed</CarbonManagedDir>
+		<SteamworksExcluded Condition="'$(GamePlatform)' == 'windows'">Facepunch.Steamworks.Posix</SteamworksExcluded>
+		<SteamworksExcluded Condition="'$(GamePlatform)' == 'linux'">Facepunch.Steamworks.Win64</SteamworksExcluded>
+	</PropertyGroup>
+
+	<ItemGroup Condition="$(Configuration.EndsWith('Ferrite'))">
+		<Reference Include="$(FerriteManagedDir)\*.dll"
+		           Exclude="$(FerriteManagedDir)\$(SteamworksExcluded).dll;$(FerriteManagedDir)\ferrite-cli.dll;$(FerriteManagedDir)\ferrite-server.dll;$(FerriteManagedDir)\*.Tests.dll;$(FerriteManagedDir)\Ferrite.Mods.Analyzers.dll;$(FerriteManagedDir)\Ferrite.Mods.CodeFixes.dll"
+		           Private="false" />
+		<Reference Include="$(CarbonManagedDir)\Carbon.SDK.dll;$(CarbonManagedDir)\Carbon.Common.dll;$(CarbonManagedDir)\Carbon.Bootstrap.dll;$(CarbonManagedDir)\Carbon.dll" Private="false" />
+	</ItemGroup>
+
 	<!-- make all references non-private, so they won't be copied to the output folder -->
 	<Target Name="ClearReferenceCopyLocalPaths" AfterTargets="ResolveAssemblyReferences">
 		<ItemGroup>
 			<ReferenceCopyLocalPaths Remove="@(ReferenceCopyLocalPaths)" />
 		</ItemGroup>
 	</Target>
-	<ItemGroup>
+	<ItemGroup Condition="!$(Configuration.EndsWith('Ferrite'))">
 	  <PackageReference Include="Carbon.Community" Version="2.0.*" />
 	</ItemGroup>
 
-	<ItemGroup>
+	<ItemGroup Condition="!$(Configuration.EndsWith('Ferrite'))">
 		<Reference Include="0Harmony" />
 		<Reference Include="Accessibility" />
 		<Reference Include="Assembly-CSharp" />

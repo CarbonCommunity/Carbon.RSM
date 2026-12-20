@@ -4,7 +4,6 @@ using System.Reflection;
 using System.Reflection.Emit;
 using HarmonyLib;
 using RustServerMetrics.HarmonyPatches.Utility;
-using UnityEngine;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
 // ReSharper disable InconsistentNaming

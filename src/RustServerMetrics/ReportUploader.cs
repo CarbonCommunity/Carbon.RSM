@@ -2,8 +2,11 @@
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
-using UnityEngine;
+#if FERRITE
+using Ferrite.Networking;
+#else
 using UnityEngine.Networking;
+#endif
 
 namespace RustServerMetrics;
 

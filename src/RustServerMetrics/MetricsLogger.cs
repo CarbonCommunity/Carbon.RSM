@@ -11,7 +11,6 @@ using System.Linq;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
-using UnityEngine;
 
 namespace RustServerMetrics;
 
@@ -64,7 +63,7 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 	internal ConfigData Configuration { get; private set; }
 
 	private Uri _baseUri;
-	private readonly int _performanceReportRequestId = UnityEngine.Random.Range(-2147483648, 2147483647);
+	private readonly int _performanceReportRequestId = Engine.Random.Range(-2147483648, 2147483647);
 	private ReportUploader _reportUploader;
 	private Message.Type _lastMessageType;
 	private bool _firstReportGenerated;
@@ -117,7 +116,11 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 		}
 	}
 
+#if FERRITE
+	protected override void Awake()
+#else
 	public override void Awake()
+#endif
 	{
 		base.Awake();
 		_reportUploader = gameObject.AddComponent<ReportUploader>();
@@ -141,14 +144,14 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 
 	public void StartLoggingMetrics()
 	{
-		InvokeRepeating(LogNetworkUpdates, UnityEngine.Random.Range(0.25f, 0.75f), 0.5f);
+		InvokeRepeating(LogNetworkUpdates, Engine.Random.Range(0.25f, 0.75f), 0.5f);
 
-		InvokeRepeating(ServerInvokes.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
-		InvokeRepeating(ServerRpcCalls.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
-		InvokeRepeating(ServerConsoleCommands.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
-		InvokeRepeating(WorkQueueTimes.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
-		InvokeRepeating(ServerUpdate.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
-		InvokeRepeating(TimeWarnings.SerializeToStringBuilder, UnityEngine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(ServerInvokes.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(ServerRpcCalls.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(ServerConsoleCommands.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(WorkQueueTimes.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(ServerUpdate.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
+		InvokeRepeating(TimeWarnings.SerializeToStringBuilder, Engine.Random.Range(0f, 1f), 1f);
 	}
 
 	#endregion
@@ -162,7 +165,7 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 		if (_playerStatsActions.TryGetValue(player.userID, out var existingAction))
 			player.CancelInvoke(existingAction);
 		_playerStatsActions[player.userID] = action;
-		player.InvokeRepeating(action, UnityEngine.Random.Range(0.5f, 1.5f), 1f);
+		player.InvokeRepeating(action, Engine.Random.Range(0.5f, 1.5f), 1f);
 	}
 
 	internal void OnPlayerDisconnected(BasePlayer player)
