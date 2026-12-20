@@ -567,6 +567,9 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 		_stringBuilder.AppendLine("Report Uploader:");
 		_stringBuilder.Append("\tRunning: "); _stringBuilder.Append(_reportUploader.IsRunning); _stringBuilder.AppendLine();
 		_stringBuilder.Append("\tIn Buffer: "); _stringBuilder.Append(_reportUploader.BufferSize); _stringBuilder.AppendLine();
+		_stringBuilder.Append("\tFailed Attempts In A Row: "); _stringBuilder.Append(_reportUploader.ConsecutiveFailures); _stringBuilder.AppendLine();
+		_stringBuilder.Append("\tDropped (Buffer Full): "); _stringBuilder.Append(_reportUploader.DroppedBufferFull); _stringBuilder.AppendLine();
+		_stringBuilder.Append("\tDropped (Refused By InfluxDB): "); _stringBuilder.Append(_reportUploader.DroppedRejected); _stringBuilder.AppendLine();
 		arg.ReplyWith(_stringBuilder.ToString());
 	}
 
