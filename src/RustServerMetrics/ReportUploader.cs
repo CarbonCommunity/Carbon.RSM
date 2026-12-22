@@ -8,7 +8,9 @@ namespace RustServerMetrics;
 internal class ReportUploader : MonoBehaviour
 {
     private const int SendBufferCapacity = 100000;
-    private const int RequestTimeoutMs = 15000;
+    // InfluxDB on the same private network answers a write in milliseconds, so a send still
+    // waiting after 5 s is stuck; giving up then and retrying on a new connection beats waiting 15 s.
+    private const int RequestTimeoutMs = 5000;
     private const float MaxRetryDelaySeconds = 60f;
 
     private readonly Action _notifySubsequentHttpFailuresAction;
