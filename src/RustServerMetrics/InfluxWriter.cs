@@ -30,6 +30,11 @@ namespace RustServerMetrics
     // allowed", and InfluxDB on a private network is usually plain http. Mono's System.Net does not
     // read that Unity setting.
     //
+    // Opens a fresh connection for every batch and closes it afterwards (KeepAlive off). A pooled
+    // keep-alive connection that dies silently on the way, as one did repeatedly on Solo Weekly's
+    // tailnet path to InfluxDB, makes the next write wait out the whole timeout before the retry
+    // gets through on a new connection. One connection a few seconds apart costs nothing.
+    //
     // Has no Unity dependency, blocks for up to the timeout, and never throws: call it off the main
     // thread (ReportUploader runs it with Task.Run).
     internal static class InfluxWriter
@@ -47,6 +52,7 @@ namespace RustServerMetrics
                 request.ContentLength = body.Length;
                 request.Timeout = timeoutMs;
                 request.ReadWriteTimeout = timeoutMs;
+                request.KeepAlive = false; // a new connection per batch; see the class comment
                 request.AllowAutoRedirect = false; // the URL carries the credentials; never send them on to another address
                 request.ServicePoint.Expect100Continue = false;
 

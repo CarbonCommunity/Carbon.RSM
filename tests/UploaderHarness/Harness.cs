@@ -24,6 +24,7 @@ internal static class Harness
         InfluxTests(influx);
         UnreachableTests();
         CannedAnswerTests();
+        FreshConnectionTests();
 
         Console.WriteLine(_failures == 0 ? "ALL PASS" : _failures + " FAILED");
         return _failures == 0 ? 0 : 1;
@@ -151,6 +152,101 @@ internal static class Harness
             Check(result.Outcome == c.Outcome && result.StatusCode == c.Code, "canned: " + c.What + " (" + Describe(result) + ")");
             server.Join(5000);
             listener.Stop();
+        }
+    }
+
+    // Two writes in a row to a server that would happily keep the connection open must still arrive
+    // on two separate connections, each asking for the connection to be closed: a pooled connection
+    // that dies silently is what made Solo Weekly's writes wait out the whole timeout.
+    private sealed class ConnectionCounts
+    {
+        public int Connections;
+        public int Requests;
+        public int CloseRequested;
+    }
+
+    private static void FreshConnectionTests()
+    {
+        const string secret = "harnesssecret7";
+        var counts = new ConnectionCounts();
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var acceptor = new Thread(() =>
+        {
+            try
+            {
+                while (true)
+                {
+                    var client = listener.AcceptTcpClient();
+                    Interlocked.Increment(ref counts.Connections);
+                    new Thread(() => ServeKeepAlive(client, counts)) { IsBackground = true }.Start();
+                }
+            }
+            catch
+            {
+                // the listener was stopped
+            }
+        }) { IsBackground = true };
+        acceptor.Start();
+
+        var uri = new Uri($"http://127.0.0.1:{port}/write?db=x&precision=ms&u=writer&p={secret}");
+        var first = InfluxWriter.Post(uri, Lines("m v=1i\n"), 5000);
+        var second = InfluxWriter.Post(uri, Lines("m v=2i\n"), 5000);
+        Thread.Sleep(300);
+        listener.Stop();
+
+        Check(first.Outcome == SendOutcome.Sent && second.Outcome == SendOutcome.Sent, "fresh connection: both writes are sent (" + Describe(first) + "; " + Describe(second) + ")");
+        Check(counts.Connections == 2 && counts.Requests == 2, "fresh connection: two writes open two connections, never reusing one (" + counts.Connections + " connections, " + counts.Requests + " requests)");
+        Check(counts.CloseRequested == 2, "fresh connection: each write asks for its connection to be closed (" + counts.CloseRequested + " of 2 sent Connection: close)");
+    }
+
+    // Answers every request on one connection with 204 and keeps the connection open, as a
+    // keep-alive server does, until the client closes it.
+    private static void ServeKeepAlive(TcpClient client, ConnectionCounts counts)
+    {
+        try
+        {
+            using (client)
+            using (var stream = client.GetStream())
+            {
+                client.ReceiveTimeout = 10000;
+                var reader = new StreamReader(stream, Encoding.ASCII);
+                while (true)
+                {
+                    var requestLine = reader.ReadLine();
+                    if (string.IsNullOrEmpty(requestLine)) return;
+
+                    var contentLength = 0;
+                    var close = false;
+                    string line;
+                    while (!string.IsNullOrEmpty(line = reader.ReadLine()))
+                    {
+                        if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase)) contentLength = int.Parse(line.Substring(15).Trim());
+                        if (line.StartsWith("Connection:", StringComparison.OrdinalIgnoreCase) && line.Substring(11).Trim().Equals("close", StringComparison.OrdinalIgnoreCase)) close = true;
+                    }
+
+                    var body = new char[contentLength];
+                    var read = 0;
+                    while (read < contentLength)
+                    {
+                        var n = reader.Read(body, read, contentLength - read);
+                        if (n <= 0) return;
+                        read += n;
+                    }
+
+                    Interlocked.Increment(ref counts.Requests);
+                    if (close) Interlocked.Increment(ref counts.CloseRequested);
+
+                    var bytes = Encoding.ASCII.GetBytes("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n");
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush();
+                }
+            }
+        }
+        catch
+        {
+            // the client closed the connection, or the read timed out: the test reports what arrived
         }
     }
 
