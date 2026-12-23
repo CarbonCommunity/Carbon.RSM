@@ -44,4 +44,11 @@ class ConfigData
 
     [JsonProperty(PropertyName = "Gather Player Averages (Client FPS, Client Latency, Player FPS, Player Memory, Player Latency, Player Packet Loss)")]
     public bool GatherPlayerMetrics = true;
+
+    // Lone Wolf Rust: connection_latency alone, which tags each player's IP
+    // address. Off stops that measurement while the other player averages
+    // (client_performance) go on; it has no effect while the averages are off.
+    // Defaults to true, so a config without it behaves as before.
+    [JsonProperty(PropertyName = "Gather Player Latency (connection_latency: SteamID64, IP address, ping, packet loss)")]
+    public bool GatherPlayerLatency = true;
 }

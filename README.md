@@ -32,7 +32,9 @@ A metrics gathering Harmony-based module for [Rust](https://playrust.com) game s
   "Influx Database Password": "my-super-secret-password-thats-a-decent-size",
   "Server Tag": "us-10x",
   "Debug Logging": false,
-  "Amount of metrics to submit in each request": 1000
+  "Amount of metrics to submit in each request": 1000,
+  "Gather Player Averages (Client FPS, Client Latency, Player FPS, Player Memory, Player Latency, Player Packet Loss)": true,
+  "Gather Player Latency (connection_latency: SteamID64, IP address, ping, packet loss)": true
 }
 ```
 
@@ -68,6 +70,12 @@ This field configures exactly how many individual statistics records should be s
 The minimum value this field can be set to it 1000.
 
 > **NOTE**: 200 -> 600 pop servers have been tested without issue with this set to 1000
+
+### Gather Player Averages
+If set to true, the mod gathers per-player metrics every second: the client performance report (`client_performance`) and connection latency (`connection_latency`). False gathers neither.
+
+### Gather Player Latency
+*Lone Wolf Rust.* If set to false, the mod stops writing `connection_latency`, the one measurement that tags each player's IP address, while `client_performance` goes on. It does nothing while `Gather Player Averages` is false. Defaults to true, so a config written before it behaves as before; the mod adds it to the file on the next load.
 
 # Commands
 ### servermetrics.reloadcfg

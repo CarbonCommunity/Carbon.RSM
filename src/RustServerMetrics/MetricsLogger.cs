@@ -273,6 +273,8 @@ public class MetricsLogger : SingletonComponent<MetricsLogger>
 			}
 		}
 
+		if (!Configuration.GatherPlayerLatency) return;
+
 		UploadPacket("connection_latency", player, (builder, basePlayer) =>
 		{
 			var ip = basePlayer.net.connection.ipaddress;
